@@ -1,0 +1,12 @@
+[project]
+name = "tflt"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "gdsfactory>=9.45.0",
+    "ipympl>=0.10.0",
+    "pint>=0.25.3",
+    "tidy3d[extras]>=2.11.2",
+]
