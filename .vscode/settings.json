@@ -1,0 +1,6 @@
+{
+    "python-envs.defaultEnvManager": "ms-python.python:conda",
+    "python-envs.defaultPackageManager": "ms-python.python:conda",
+    "tidy3d.preferredInstallationMode": "path",
+    "tidy3d.preferredInstallation": "c:\\Users\\Goldfish\\.local\\share\\mamba\\envs\\tidy3d\\python.exe"
+}
