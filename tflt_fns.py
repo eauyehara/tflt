@@ -8,6 +8,7 @@ from tidy3d.plugins import waveguide
 from tidy3d.plugins.mode import ModeSolver
 from tidy3d.plugins.dispersion import FastDispersionFitter
 from plot_fns import *
+
 # Local modesolve
 # from tidy3d.plugins.mode import ModeSolver
 # Web modesolve
@@ -17,39 +18,66 @@ from tidy3d.plugins.mode.web import run as run_mode_solver
 # Axis convention: Aligning simulation axis to LT crytal axes
 DEFAULT_SAVE_PATH = Path.home() / "sim_data"
 
+
 def load_lithium_tantalate(
-    e_csv_path = 'Bond-e.csv',  # extraordinary index
-    o_csv_path = 'Bond-o.csv',  # ordinary index
-    wvl_range = (0.45, 4), # um
-    verbose = False
+    model, 
+    medium_name,   #"OMedaSemi_tflt",  # "OMedaSemi_LTOI", "Bond_bulk"
+    verbose = False,
+    save_medium = False,
 ):
     """
-    Load lithium tantalate data from RefractiveIndex.INFO CSV files and fit dispersion models.
+    Load lithium tantalate data of specified model ("Abedin-VASE", "Bond_bulk") fit dispersion models.
     """
-    # Assumes columns: Wavelength (in um), n, k
-    e_data = np.loadtxt(e_csv_path, delimiter=',', skiprows=1)
-    wvl_e_um = e_data[:, 0]
-    ne_data = e_data[:, 1]
-    ke_data = e_data[:, 2]
+    if model == "Bond_bulk":
+        e_csv_path = Path.cwd() / "material_data" / "Bond-e.csv"
+        o_csv_path = Path.cwd() / "material_data" / "Bond-o.csv"
 
-    o_data = np.loadtxt(o_csv_path, delimiter=',', skiprows=1)
-    wvl_o_um = o_data[:, 0]
-    no_data = o_data[:, 1]
-    ko_data = o_data[:, 2]
+        e_data = np.loadtxt(e_csv_path, delimiter=',', skiprows=1)
+        wvl_e_um = e_data[:, 0]
+        ne_data = e_data[:, 1]
+        ke_data = e_data[:, 2]
+
+        o_data = np.loadtxt(o_csv_path, delimiter=',', skiprows=1)
+        wvl_o_um = o_data[:, 0]
+        no_data = o_data[:, 1]
+        ko_data = o_data[:, 2]
+
+    elif model == "Abedin-VASE":
+        # Abedin and Ito (1996)
+        def sellmeier_abedin(wl_um, T_C, A1, A2, A3, A4, B1, B2, B3):
+            wl2 = np.asarray(wl_um, dtype=float)**2
+            F = (T_C - 25.0) * (T_C + 25.0 + 546.0)
+            return np.sqrt(A1 + (A2 + B1 * F) / (wl2 - (A3 + B2 * F)**2) + B3 * F + A4 * wl2)
+
+        # ISN VASE (Sagar) 11/4/26 - AOI (60, 65, 70) 
+        no_abedin_coeff = dict(A1=4.520347, A2=0.0847522, A3=0.19876, A4=-0.022328, B1=-9.66449e-09, B2=8.815e-08, B3=4.25637e-08)
+        ne_abedin_coeff = dict(A1=4.527220, A2=0.0844313, A3=0.20344, A4=-0.021587, B1=1.72995e-07, B2=-4.7733e-07, B3=-8.31467e-08)
+        
+        wl_um = np.linspace(0.400, 1.7, 1000)
+        T_C = 25
+        no_data = sellmeier_abedin(wl_um=wl_um, T_C=T_C, A1=no_abedin_coeff["A1"], A2=no_abedin_coeff["A2"], A3=no_abedin_coeff["A3"], A4=no_abedin_coeff["A4"], B1=no_abedin_coeff["B1"], B2=no_abedin_coeff["B2"], B3=no_abedin_coeff["B3"])
+        ne_data = sellmeier_abedin(wl_um=wl_um, T_C=T_C, A1=ne_abedin_coeff["A1"], A2=ne_abedin_coeff["A2"], A3=ne_abedin_coeff["A3"], A4=ne_abedin_coeff["A4"], B1=ne_abedin_coeff["B1"], B2=ne_abedin_coeff["B2"], B3=ne_abedin_coeff["B3"])
+        ke_data = np.zeros(ne_data.shape)
+        ko_data = np.zeros(no_data.shape)
+        wvl_e_um = wl_um
+        wvl_o_um = wl_um
+
+    else:
+        print("Invalid material model")
 
     # Create and fit the dispersion model
     fitter_e = FastDispersionFitter(
         wvl_um=wvl_e_um,
         n_data=ne_data,
         k_data=ke_data,
-        wvl_range=wvl_range,
+        wvl_range=(np.min(wvl_e_um), np.max(wvl_e_um)),
     )
 
     fitter_o = FastDispersionFitter(
         wvl_um=wvl_o_um,
         n_data=no_data,
         k_data=ko_data,
-        wvl_range=wvl_range,
+        wvl_range=(np.min(wvl_o_um), np.max(wvl_o_um)),
     )
 
     # Extract the optimized dispersive Medium for your Tidy3D simulation
@@ -64,8 +92,8 @@ def load_lithium_tantalate(
     )
 
     if verbose:
-        f_start = C_0 / wvl_range[0]
-        f_end = C_0 / wvl_range[1] 
+        f_start = C_0 / np.max(wvl_e_um)
+        f_end = C_0 / np.min(wvl_e_um) 
         f = np.linspace(f_start, f_end, 10000)
         λ = C_0 / f 
 
@@ -73,17 +101,35 @@ def load_lithium_tantalate(
         n_o = np.sqrt(np.real(LT_o.eps_model(f)))
 
         fig, ax = plt.subplots(1,1, figsize=(4,3), tight_layout=True)
-        ax.plot(λ, n_e, label='n_e', color='blue')
+        ax.plot(λ, n_e, label='n_e', color='red')
         ax.plot(λ, n_o, label='n_o', color='orange')
+        LT_e.plot(ax=ax)
+        LT_o.plot(ax=ax)
         ax.set_xlabel('Wavelength (um)')
         ax.set_ylabel('Refractive Index')
         ax.legend()
 
+        print(f'LT valid wavelength range: {np.min(wvl_e_um): 2.2f} - {np.max(wvl_e_um): 2.2f} um')
+
+    if save_medium:
+        LT_xcut.to_file(Path("material_data") / Path(medium_name + ".json"))
     return LT_xcut
 
 
+try:
+    # LT_xcut = td.AnisotropicMedium.from_file(Path("material_data") / Path("Moutzouris_LT.json"))
+    # LT_xcut = td.AnisotropicMedium.from_file(Path("material_data") / Path("Bond_LT.json"))
+    LT_xcut = td.AnisotropicMedium.from_file(Path("material_data") / Path("Abedin-VASE.json"))
+except:
+    LT_xcut = load_lithium_tantalate(
+        model = "Abedin-VASE", #"OMedaSemi_tflt",  # "OMedaSemi_LTOI", "Bond_bulk"
+        verbose = False,
+        save_medium = True,
+        medium_name = "Abedin-VASE" #"OMedaSemi_Xcut_tflt"
+    )
+
 DEFAULT_MATERIALS = {
-  "LT": load_lithium_tantalate(),
+  "LT": LT_xcut,
   "si3n4": td.material_library["Si3N4"]["Luke2015PMLStable"],
   "sio2": td.material_library["SiO2"]["Horiba"],
   "silicon": td.material_library["cSi"]["Li1993_293K"],
@@ -94,9 +140,8 @@ AXIS_MAP = {'x':0,'y':1,'z':2}
 
 DEFAULT_MODE_SPEC = td.ModeSpec(
   num_modes =  3,
-  target_neff = 2.0 #DEFAULT_MATERIALS["si3n4"].nk_model(td.C_0/DEFAULT_WAVELENGTH)[0]
+  target_neff = 2.4 #DEFAULT_MATERIALS["si3n4"].nk_model(td.C_0/DEFAULT_WAVELENGTH)[0]
 )
-
 
 
 #%%  Manual structure and simulation setup for partially etched waveguide and core mesh refinement
@@ -114,6 +159,8 @@ def waveguide_structures(
     t_box           =   15.0,   # BOX thickness [μm]
     t_subs          =   10.0,   #   substrate thickness [μm] (should extend beyond sim. boundary)
     t_cladding      =   0.0,
+    # t_cladbump      =   0.0,   # If t_cladbump > 0, conformal cladding of height t_cladbump with width (2 * core_width / bump_wscale)
+    bump_wscale     =   1.5,   # If t_cladbump > 0, conformal cladding of height t_cladbump with width (2 * core_width / bump_wscale)
     # wavelength      = 1.55, # vacuum wavelength of modeled mode [μm]
     epi_axis        =   'z', # epitaxial axis ∈ ('x','y','z')
     mat_core        =   'LT',
@@ -170,12 +217,31 @@ def waveguide_structures(
 
     if t_cladding > 0:
         cladding_params = {
-            'center':  (0.0,0.0,(t_core+t_cladding)/2),
-            'size':  (td.inf,td.inf,(t_core+t_cladding)),
+            'center':  (0.0,0.0,(t_cladding/2+t_unetch)),
+            'size':  (td.inf,td.inf,t_cladding),
         }
-        cladding_geometry     = td.Box(**cladding_params)
+        cladding_geometry  = td.Box(**cladding_params)
         cladding_structure  = td.Structure(geometry=cladding_geometry,medium=materials[mat_cladding],name='cladding')
-        structures =  [subs_structure,box_structure,cladding_structure,core_structure,]
+
+        cladbump_params = {
+            'axis':    AXIS_MAP[epi_axis], #  Specifies dimension of the planar axis (0,1,2) -> (x,y,z).
+            'vertices':   [  #  (x_i,y_i)
+                (-(core_width + t_cladding)/2, -length/2),
+                ((core_width + t_cladding)/2, -length/2),
+                ((core_width + t_cladding)/2, length/2),
+                (-(core_width + t_cladding)/2, length/2),
+            ],
+            'sidewall_angle':  h_sidewall_angle,
+            'reference_plane':'top',
+            'slab_bounds':  (0.0, t_cladding + t_core),
+            'dilation':  0.0,
+        }
+    
+        cladbump_geometry = td.PolySlab(**cladbump_params)
+        cladbump_structure = td.Structure(geometry=cladbump_geometry,medium=materials[mat_cladding],name='cladbump')
+        # structures.append(cladbump_structure)
+        structures =  [subs_structure,box_structure,cladding_structure,cladbump_structure,core_structure,]
+                
     else:
         structures =  [subs_structure,box_structure,core_structure,]
 
@@ -255,7 +321,7 @@ def waveguide_simulation(
     # Generate structures (geometric objects with associated materials)
     structures = waveguide_structures(
         # wavelength      = wavelength,
-        length     =   simulation_volume[propagation_axis_idx]+10.0,
+        # length     =   simulation_volume[propagation_axis_idx]+10.0,
         **kwargs,
     )
 
