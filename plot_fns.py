@@ -394,13 +394,12 @@ def plot_dispersion(mode_data_list: list, mode_index=None, sort_TE=False, spath=
         fpath = spath / Path(fig_descrip)
         fig.savefig(fpath, dpi=300, bbox_inches='tight')
         print(f"Figure saved as {fig_descrip}")
-
     return fig, ax
 
 
 def plot_dispersion_interp(mode_data_arr, mode_index=0, xlim=(800, 2500), ylim=(-400, 100), cmap=cm.magma, verbose=True):
-    num_interp = 1000
-    zdw1, zdw2, clad_t_arr = [], [], []
+    num_interp = 10000
+    zdw1, zdw2 = [], []
 
     fig, ax = plt.subplots(1, 1, figsize=(5, 3), tight_layout=True)
 
@@ -432,10 +431,11 @@ def plot_dispersion_interp(mode_data_arr, mode_index=0, xlim=(800, 2500), ylim=(
         ax.set_ylabel(r"D (ps/(nm$\cdot$km))")
         ax.set_xlim(xlim)
         ax.set_ylim(ylim)
-    
     if verbose:
         print(f"ZDW 1: {zdw1}")
         print(f"ZDW 2: {zdw2}")
+        # ax.scatter(zdw1, D_interp(np.array(zdw1)), color='k')
+        # ax.scatter(zdw2, D_interp(np.array(zdw2)), color='k')
     return fig
 
 
